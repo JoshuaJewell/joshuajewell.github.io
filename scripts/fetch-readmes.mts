@@ -11,6 +11,7 @@ import { visit } from "unist-util-visit";
 import { projects } from "../src/data/projects";
 import rehypeParse from "rehype-parse";
 import { createRequire } from "node:module";
+import type { Root, Element } from "hast";
 
 const require = createRequire(import.meta.url);
 const asciidoctor = require("@asciidoctor/core");
@@ -21,7 +22,12 @@ const OUT_PATH = "src/data/readmes.json";
 const FORCE = process.argv.includes("--force");
 const ONLY = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 
-type Entry = { html: string; fetchedAt: string; headingsNormalized?: boolean };
+type Entry = {
+  html: string;
+  fetchedAt: string;
+  headingsNormalized?: boolean;
+  altEnsured?: boolean;
+};
 
 class RateLimit extends Error {
   hint: string;
@@ -36,10 +42,15 @@ class RateLimit extends Error {
 
 // Both formats converge here: repo-relative links resolved, then sanitised
 // and slugged under the same constraints, before each stringifies its own way.
+// unified's Processor generics don't unify across the two differently-shaped
+// chains (remark-based vs rehype-parse-based) that call this; typing it
+// precisely isn't worth the churn.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sanitiseAndSlug(processor: any, repo: string, branch: string) {
   return processor
     .use(rewriteRelative(repo, branch))
     .use(normalizeReadmeHeadings)
+    .use(ensureImgAlt)
     .use(rehypeSanitize, schema)
     .use(rehypeSlug);
 }
@@ -63,6 +74,7 @@ async function normalizeCachedHtml(html: string) {
   return unified()
     .use(rehypeParse, { fragment: true })
     .use(normalizeReadmeHeadings)
+    .use(ensureImgAlt)
     .use(rehypeStringify)
     .process(html);
 }
@@ -105,8 +117,8 @@ function rewriteRelative(repo: string, branch: string) {
   // leading "/" wiping out raw/blob's repo+branch path per WHATWG URL rules.
   const toBaseRelative = (u: string) => u.replace(/^\.?\//, "");
 
-  return () => (tree: any) => {
-    visit(tree, "element", (node: any) => {
+  return () => (tree: Root) => {
+    visit(tree, "element", (node: Element) => {
       const p = node.properties ?? {};
       if (node.tagName === "img" && typeof p.src === "string" && isRelative(p.src)) {
         p.src = new URL(toBaseRelative(p.src), raw).href;
@@ -119,11 +131,25 @@ function rewriteRelative(repo: string, branch: string) {
 }
 
 function normalizeReadmeHeadings() {
-  return (tree: any) => {
-    visit(tree, "element", (node: any) => {
+  return (tree: Root) => {
+    visit(tree, "element", (node: Element) => {
       if (!/^h[1-6]$/.test(node.tagName)) return;
       const rank = Number(node.tagName.slice(1));
       node.tagName = `h${Math.min(rank + 1, 6)}`;
+    });
+  };
+}
+
+// GitHub READMEs routinely embed badges as `![](url)`, with no alt text at
+// all. Without an alt attribute a screen reader falls back to announcing the
+// image's URL; an explicit empty alt correctly marks it as decorative instead.
+function ensureImgAlt() {
+  return (tree: Root) => {
+    visit(tree, "element", (node: Element) => {
+      if (node.tagName !== "img") return;
+      if (typeof node.properties.alt !== "string") {
+        node.properties.alt = "";
+      }
     });
   };
 }
@@ -169,9 +195,14 @@ for (const project of projects) {
   if (!project.repo) continue;
   if (ONLY && project.slug !== ONLY) continue;
   if (!FORCE && !ONLY && out[project.slug]) {
-    if (!out[project.slug].headingsNormalized) {
+    if (!out[project.slug].headingsNormalized || !out[project.slug].altEnsured) {
       const file = await normalizeCachedHtml(out[project.slug].html);
-      out[project.slug] = { ...out[project.slug], html: String(file), headingsNormalized: true };
+      out[project.slug] = {
+        ...out[project.slug],
+        html: String(file),
+        headingsNormalized: true,
+        altEnsured: true,
+      };
     }
     console.log(`cached: ${project.repo}`);
     continue;
@@ -191,7 +222,12 @@ for (const project of projects) {
     const file = result.name.toLowerCase().endsWith(".adoc")
       ? await renderAsciiDoc(result.md, project.repo, result.branch)
       : await render(result.md, project.repo, result.branch);
-    out[project.slug] = { html: String(file), fetchedAt: new Date().toISOString(), headingsNormalized: true };
+    out[project.slug] = {
+      html: String(file),
+      fetchedAt: new Date().toISOString(),
+      headingsNormalized: true,
+      altEnsured: true,
+    };
     console.log(`ok: ${project.repo}`);
   } catch (err) {
     if (err instanceof RateLimit) {

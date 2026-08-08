@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-onion/
+coverage/
+.env
+.env.*
+.DS_Store

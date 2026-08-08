@@ -208,3 +208,5 @@ const notFoundOk = await prerender(
 if (notFoundOk) {
   console.log("prerendered: 404");
 }
+
+if (anyFailure) process.exitCode = 1;

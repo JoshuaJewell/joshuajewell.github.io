@@ -51,9 +51,19 @@ export function ArtPage({ cell }: { cell?: string }) {
               <h2 className="art-detail-title">{artDetails[activeCell].title}</h2>
               <p className="art-description">{artDetails[activeCell].description}</p>
               <nav className="art-nav" aria-label="Adjacent details">
-                {prev && <a href={`/art/${prev}/`}>← {prev}</a>}
+                {prev && (
+                  <a href={`/art/${prev}/`}>
+                    <span aria-hidden="true">← </span>
+                    {prev}
+                  </a>
+                )}
                 <a href="/art/">Full picture</a>
-                {next && <a href={`/art/${next}/`}>{next} →</a>}
+                {next && (
+                  <a href={`/art/${next}/`}>
+                    {next}
+                    <span aria-hidden="true"> →</span>
+                  </a>
+                )}
               </nav>
             </div>
           </div>

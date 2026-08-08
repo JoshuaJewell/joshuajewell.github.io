@@ -16,6 +16,7 @@ export function ExternalLink({ href, children }: { href: string; children: React
       <span className="ext-mark" aria-hidden="true">
         ↗
       </span>
+      <span className="sr-only"> (opens in a new tab)</span>
     </a>
   );
 }
