@@ -13,6 +13,7 @@ import { nowPage } from "../src/data/now";
 import { NowPage } from "../src/pages/Now";
 import { NotFoundPage } from "../src/pages/NotFound";
 import App from "../src/App";
+import { replaceMarkerOnce } from "./lib/html-markers.mts";
 
 const SITE = "https://joshuajewell.dev";
 const SOCIAL_IMAGE = `${SITE}/social-preview.png`;
@@ -37,13 +38,13 @@ let anyFailure = false;
 // (eg. a page whose static title already equals its computed title) would
 // otherwise look identical to a marker that was never found at all.
 function replaceMarker(html: string, path: string, marker: string, search: string | RegExp, replacement: string) {
-  const found = typeof search === "string" ? html.includes(search) : search.test(html);
-  if (!found) {
+  const replaced = replaceMarkerOnce(html, search, replacement);
+  if (replaced === null) {
     console.warn(`${marker} marker not found in ${path}`);
     anyFailure = true;
     return html;
   }
-  return html.replace(search, replacement);
+  return replaced;
 }
 
 async function prerender(

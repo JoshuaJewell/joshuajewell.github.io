@@ -37,7 +37,8 @@ function virtualPagePlugin(
     // Dev: serve the template for matching routes
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
-        if (req.url && devMatch(req.url)) {
+        // Match on the path alone, so "/proj/x/?ref=y" is the same page as "/proj/x/".
+        if (req.url && devMatch(req.url.split(/[?#]/)[0])) {
           req.url = devUrl;
         }
         next();

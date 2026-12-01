@@ -20,6 +20,13 @@ describe("slugFromPath", () => {
     expect(slugFromPath("/proj/")).toBe("paint-type");
   });
 
+  it("ignores an explicit index.html, as served by static hosts", () => {
+    setPathname("/proj/paint-type/index.html");
+    expect(slugFromPath("/proj/")).toBe("paint-type");
+    setPathname("/art/index.html");
+    expect(slugFromPath("/art/")).toBe("");
+  });
+
   it("returns an empty string when only the prefix is present", () => {
     setPathname("/art/");
     expect(slugFromPath("/art/")).toBe("");

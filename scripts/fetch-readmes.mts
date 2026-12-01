@@ -12,6 +12,7 @@ import { projects } from "../src/data/projects";
 import rehypeParse from "rehype-parse";
 import { createRequire } from "node:module";
 import type { Root, Element } from "hast";
+import { resolveClobberedFragments } from "./lib/fragment-links.mts";
 
 const require = createRequire(import.meta.url);
 const asciidoctor = require("@asciidoctor/core");
@@ -27,6 +28,7 @@ type Entry = {
   fetchedAt: string;
   headingsNormalized?: boolean;
   altEnsured?: boolean;
+  fragmentsResolved?: boolean;
 };
 
 class RateLimit extends Error {
@@ -52,7 +54,8 @@ function sanitiseAndSlug(processor: any, repo: string, branch: string) {
     .use(normalizeReadmeHeadings)
     .use(ensureImgAlt)
     .use(rehypeSanitize, schema)
-    .use(rehypeSlug);
+    .use(rehypeSlug)
+    .use(resolveClobberedFragments);
 }
 
 async function renderAsciiDoc(adoc: string, repo: string, branch: string) {
@@ -70,13 +73,19 @@ async function renderAsciiDoc(adoc: string, repo: string, branch: string) {
     .process(html);
 }
 
-async function normalizeCachedHtml(html: string) {
+// Applies only the passes a cached entry hasn't had yet: heading normalisation
+// is not idempotent (h2 -> h3 -> h4), so re-running it on an entry that already
+// has it would demote every heading again.
+async function normalizeCachedHtml(entry: Entry) {
   return unified()
     .use(rehypeParse, { fragment: true })
-    .use(normalizeReadmeHeadings)
-    .use(ensureImgAlt)
+    .use([
+      ...(entry.headingsNormalized ? [] : [normalizeReadmeHeadings]),
+      ...(entry.altEnsured ? [] : [ensureImgAlt]),
+      ...(entry.fragmentsResolved ? [] : [resolveClobberedFragments]),
+    ])
     .use(rehypeStringify)
-    .process(html);
+    .process(entry.html);
 }
 
 // One request per repo. The /readme response carries the default branch inside
@@ -195,13 +204,15 @@ for (const project of projects) {
   if (!project.repo) continue;
   if (ONLY && project.slug !== ONLY) continue;
   if (!FORCE && !ONLY && out[project.slug]) {
-    if (!out[project.slug].headingsNormalized || !out[project.slug].altEnsured) {
-      const file = await normalizeCachedHtml(out[project.slug].html);
+    const cached = out[project.slug];
+    if (!cached.headingsNormalized || !cached.altEnsured || !cached.fragmentsResolved) {
+      const file = await normalizeCachedHtml(cached);
       out[project.slug] = {
-        ...out[project.slug],
+        ...cached,
         html: String(file),
         headingsNormalized: true,
         altEnsured: true,
+        fragmentsResolved: true,
       };
     }
     console.log(`cached: ${project.repo}`);
@@ -227,6 +238,7 @@ for (const project of projects) {
       fetchedAt: new Date().toISOString(),
       headingsNormalized: true,
       altEnsured: true,
+      fragmentsResolved: true,
     };
     console.log(`ok: ${project.repo}`);
   } catch (err) {
